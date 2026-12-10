@@ -1,0 +1,4 @@
+Import("*")
+
+SimObject("LRUIPV.py", sim_objects=["LRUIPVRP"])
+Source("lru_ipv_rp.cc")

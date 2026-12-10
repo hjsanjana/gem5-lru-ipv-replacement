@@ -1,0 +1,73 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GEM5_TAG: v26.0.0.0
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests (recency stack, no gem5 needed)
+        run: |
+          mkdir -p build
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Igem5_extras tests/test_ipv_stack.cpp -o build/test_ipv
+          build/test_ipv
+
+      - name: Build benchmarks
+        run: make -C benchmarks
+
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends build-essential scons m4 python3-dev \
+            zlib1g-dev libprotobuf-dev protobuf-compiler libprotoc-dev libgoogle-perftools-dev \
+            libboost-all-dev pkg-config python3-matplotlib
+
+      # The simulator only has to be rebuilt when gem5 or the plugin changes.
+      - name: Restore gem5 binary
+        id: gem5
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/gem5bin
+          key: gem5-${{ env.GEM5_TAG }}-${{ hashFiles('gem5_extras/**') }}
+
+      - name: Free disk space
+        if: steps.gem5.outputs.cache-hit != 'true'
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Build gem5 with the plugin
+        if: steps.gem5.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$GEM5_TAG" https://github.com/gem5/gem5.git ~/gem5
+          cd ~/gem5
+          scons build/X86/gem5.opt EXTRAS="$GITHUB_WORKSPACE/gem5_extras" -j"$(nproc)" --ignore-style < <(yes "")
+          mkdir -p ~/gem5bin
+          strip -o ~/gem5bin/gem5.opt build/X86/gem5.opt
+          df -h /
+
+      - name: Save gem5 binary
+        if: steps.gem5.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/gem5bin
+          key: gem5-${{ env.GEM5_TAG }}-${{ hashFiles('gem5_extras/**') }}
+
+      - name: Run every benchmark under every policy
+        run: python3 scripts/run_all.py --gem5 ~/gem5bin/gem5.opt --jobs "$(nproc)"
+
+      - name: Tables and plot
+        run: python3 scripts/report.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: results/
