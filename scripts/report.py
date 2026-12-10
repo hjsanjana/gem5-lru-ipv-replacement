@@ -51,9 +51,9 @@ ax.set_xticklabels(labels)
 ax.set_ylabel("speed relative to LRU")
 ax.legend(fontsize=9, ncol=4, frameon=False)
 ax.spines[["top", "right"]].set_visible(False)
-lo = min(speed(b, p) for b in bench for p, _ in series)
+
 hi = max(speed(b, p) for b in bench for p, _ in series)
-ax.set_ylim(min(0.9, lo - 0.05), hi * 1.12)
+ax.set_ylim(0, hi * 1.15)   # bars start at zero so their lengths compare honestly
 fig.tight_layout()
 fig.savefig(os.path.join(D, "speedup.png"), dpi=140)
 print("\n".join(L))
